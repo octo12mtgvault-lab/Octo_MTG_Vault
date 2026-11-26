@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="it" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MTG OCTO-VAULT</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+<style type="text/tailwindcss">
+.i{@apply w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2 text-sm text-white outline-none}
+.b{@apply px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 disabled:opacity-50}
+.p{@apply bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-500 font-bold}
+.m{@apply hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4}
+.m>div{@apply bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-5 space-y-3 max-h-[90vh] overflow-y-auto}
+</style>
+</head>
+<body class="bg-[#090d16] text-slate-100 min-h-screen" style="font-family:system-ui,sans-serif">
+<div id="toast" class="fixed bottom-4 right-4 z-[60] space-y-2"></div>
+
+<header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+ <h1 class="font-extrabold text-lg">MTG OCTO-VAULT <span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">Scryfall live</span></h1>
+ <div class="flex flex-wrap gap-2">
+  <button class="b" onclick="openSets()">🆕 Novità set</button>
+  <button class="b" onclick="show('bulk')">📋 Importa</button>
+  <button class="b" onclick="refreshPrices()">🔄 Prezzi</button>
+  <button class="b" onclick="exportXlsx()">📊 Excel</button>
+  <button class="b" onclick="exportCsv()">⬇️ CSV</button>
+  <button class="b p" onclick="openOrder()">✉️ Invia ordine</button>
+  <button class="b" id="acc-btn" onclick="show('auth')">👤 Accedi</button>
+ </div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-4">
+ <div id="sync" class="text-xs text-slate-400"></div>
+ <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
+  <div class="bg-slate-900 rounded-xl p-3"><div class="text-xs text-slate-400">Carte</div><b id="s1" class="text-xl">0</b></div>
+  <div class="bg-slate-900 rounded-xl p-3"><div class="text-xs text-slate-400">Uniche</div><b id="s2" class="text-xl">0</b></div>
+  <div class="bg-slate-900 rounded-xl p-3"><div class="text-xs text-slate-400">Foil</div><b id="s3" class="text-xl">0</b></div>
+  <div class="bg-slate-900 rounded-xl p-3"><div class="text-xs text-slate-400">Valore</div><b id="s4" class="text-xl text-emerald-400">€ 0,00</b></div>
+ </div>
+
+ <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 grid md:grid-cols-12 gap-3 items-end">
+  <div class="md:col-span-4 relative">
+   <label class="text-xs text-slate-400">Nome carta (inglese)</label>
+   <input id="q" class="i" autocomplete="off" placeholder="Lightning Bolt...">
+   <div id="ac" class="hidden absolute left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-xl max-h-56 overflow-y-auto z-40"></div>
+  </div>
+  <div class="md:col-span-3"><label class="text-xs text-slate-400">Edizione</label><select id="pr" class="i" disabled onchange="pick()"><option>—</option></select></div>
+  <div class="md:col-span-1"><label class="text-xs text-slate-400">Qtà</label><input id="qty" type="number" min="1" value="1" class="i"></div>
+  <div class="md:col-span-2"><label class="text-xs text-slate-400">Qualità</label><select id="cond" class="i"><option>MT</option><option selected>NM</option><option>EX</option><option>GD</option><option>LP</option><option>PL</option><option>PO</option></select></div>
+  <label class="md:col-span-1 flex items-center gap-1 text-sm pb-2"><input type="checkbox" id="foil" onchange="pick()">Foil</label>
+  <button id="add" class="b p md:col-span-1" disabled onclick="addSingle()">+</button>
+  <div class="md:col-span-12 flex items-center gap-3 text-sm"><img id="pimg" class="zm w-10 h-14 rounded bg-slate-800 object-cover"><span id="pinfo" class="text-slate-400">Nessuna carta selezionata</span></div>
+ </section>
+
+ <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+  <div class="p-3 border-b border-slate-800 flex flex-wrap gap-2"><input id="flt" class="i sm:w-80" placeholder="Filtra collezione..." oninput="render()">
+   <select id="fc" class="i sm:w-auto" onchange="render()"><option value="">Tutte le qualità</option><option>MT</option><option>NM</option><option>EX</option><option>GD</option><option>LP</option><option>PL</option><option>PO</option></select>
+   <select id="ff" class="i sm:w-auto" onchange="render()"><option value="">Foil e normali</option><option value="1">Solo foil</option><option value="0">Solo normali</option></select></div>
+  <div class="overflow-x-auto"><table class="w-full text-sm text-left">
+   <thead class="text-[11px] uppercase text-slate-400 bg-slate-950"><tr><th class="p-3">Carta</th><th>Set</th><th class="text-center">Qtà</th><th>Qual.</th><th>Foil</th><th class="text-right">Un.</th><th class="text-right">Tot.</th><th></th></tr></thead>
+   <tbody id="tb" class="divide-y divide-slate-800"></tbody></table></div>
+  <div id="empty" class="hidden p-10 text-center text-slate-400 text-sm">Collezione vuota: cerca una carta, importa una lista o guarda le novità dei set.</div>
+ </section>
+</main>
+
+<!-- Account -->
+<div id="auth" class="m"><div>
+ <h3 class="font-bold text-lg">Account</h3>
+ <div id="auth-out" class="space-y-2">
+  <p class="text-xs text-slate-400">Accedi o registrati per salvare la collezione nel cloud e ritrovarla da qualsiasi dispositivo.</p>
+  <input id="a-mail" type="email" class="i" placeholder="Email">
+  <input id="a-pw" type="password" class="i" placeholder="Password (min. 6 caratteri)">
+  <div class="flex gap-2"><button class="b p flex-1" onclick="authDo('login')">Accedi</button><button class="b flex-1" onclick="authDo('register')">Registrati</button></div>
+  <button class="text-xs underline text-slate-400" onclick="resetPw()">Password dimenticata?</button>
+ </div>
+ <div id="auth-in" class="hidden space-y-2"><p class="text-sm">Connesso come <b id="a-user"></b></p><button class="b" onclick="cloud.logout()">Esci</button></div>
+ <button class="b" onclick="hide('auth')">Continua senza account</button>
+</div></div>
+
+<!-- Import -->
+<div id="bulk" class="m"><div>
+ <h3 class="font-bold text-lg">Importa lista</h3>
+ <p class="text-xs text-slate-400 font-mono">Qtà | Nome | Set (opz.) | Qualità (opz.) | Foil si/no &nbsp;oppure&nbsp; 4 Lightning Bolt</p>
+ <textarea id="bt" rows="8" class="i font-mono" placeholder="4 | Lightning Bolt | M11 | NM | no&#10;3 Counterspell"></textarea>
+ <div class="flex justify-end gap-2"><button class="b" onclick="hide('bulk')">Annulla</button><button id="bgo" class="b p" onclick="bulkImport()">Elabora</button></div>
+</div></div>
+
+<!-- Novità set -->
+<div id="sets" class="m"><div style="max-width:42rem">
+ <div class="flex justify-between items-center"><h3 class="font-bold text-lg">Novità e prossime uscite</h3><button class="b" onclick="loadSets(true)">🔄 Aggiorna</button></div>
+ <p id="sets-info" class="text-xs text-slate-400"></p>
+ <div id="sets-list" class="space-y-1"></div>
+ <div id="set-cards" class="space-y-1"></div>
+ <button class="b" onclick="hide('sets')">Chiudi</button>
+</div></div>
+
+<!-- Ordine -->
+<div id="order" class="m"><div>
+ <h3 class="font-bold text-lg">Invia ordine</h3>
+ <div><label class="text-xs text-slate-400">A (destinatario fisso)</label><input id="o-to" class="i text-amber-400 font-mono" readonly></div>
+ <div><label class="text-xs text-slate-300">Il tuo nome *</label><input id="o-name" class="i" oninput="ordCheck()"></div>
+ <div><label class="text-xs text-slate-300">La tua email *</label><input id="o-mail" type="email" class="i" oninput="ordCheck()"></div>
+ <div><label class="text-xs text-slate-300">Note (opzionale)</label><textarea id="o-msg" rows="2" class="i"></textarea></div>
+ <input id="o-hp" class="hidden" tabindex="-1" autocomplete="off">
+ <div id="o-fb" class="hidden text-xs rounded-xl p-2 border"></div>
+ <div class="flex justify-end gap-2"><button class="b" onclick="hide('order')">Annulla</button><button id="o-go" class="b p" disabled onclick="sendOrder()">Invia ordine</button></div>
+</div></div>
+
+<script>
+/* ===== CONFIGURAZIONE (compila questi valori, vedi istruzioni) ===== */
+const EMAILJS = { service: "", template: "", key: "" };           // https://www.emailjs.com
+const FIREBASE = { apiKey:"", authDomain:"", projectId:"", appId:"" }; // https://console.firebase.google.com
+/* Destinatario: mai scritto per esteso nel sorgente, ricomposto solo al momento dell'uso */
+const TO = ["octo12mtg.vault", "gmail.com"].join("@");
+const KEY = "mtg_vault_v2", API = "https://api.scryfall.com";
+
+let col = [], prints = [], sel = null, timer, uid = null;
+const $ = id => document.getElementById(id);
+const show = id => { $(id).style.display = "flex"; }, hide = id => { $(id).style.display = "none"; };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const eur = v => v == null || isNaN(v) ? "N/D" : "€ " + Number(v).toFixed(2).replace(".", ",");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function toast(m, t = "info") {
+  const d = document.createElement("div");
+  d.className = "px-4 py-2 rounded-xl text-sm border shadow-xl " + ({success:"bg-emerald-950 border-emerald-600",error:"bg-rose-950 border-rose-600",warning:"bg-amber-950 border-amber-600"}[t] || "bg-slate-900 border-slate-600");
+  d.textContent = m; $("toast").appendChild(d); setTimeout(() => d.remove(), 4000);
+}
+const img = c => c.image_uris?.small || c.card_faces?.[0]?.image_uris?.small || "";
+const price = (c, foil) => { const p = c.prices || {}, v = foil ? (p.eur_foil || p.eur) : p.eur; return v ? parseFloat(v) : null; };
+
+/* ===== Persistenza: locale + cloud ===== */
+function load() { try { col = JSON.parse(localStorage.getItem(KEY)) || []; } catch { col = []; } }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(col)); } catch {}
+  if (uid && window.cloud) cloud.save(col).then(() => $("sync").textContent = "☁️ Salvato nel cloud").catch(() => $("sync").textContent = "⚠️ Cloud non raggiungibile: salvato solo su questo dispositivo");
+  render();
+}
+function upsert(n) {
+  const e = col.find(c => c.id === n.id && c.cond === n.cond && c.foil === n.foil);
+  if (e) { e.qty += n.qty; if (n.price != null) e.price = n.price; } else col.unshift(n);
+}
+function mk(c, qty, cond, foil) {
+  return { id: c.id, name: c.name, set: c.set.toUpperCase(), setName: c.set_name, num: c.collector_number, rarity: c.rarity, img: img(c), qty, cond, foil, price: price(c, foil) };
+}
+
+/* ===== Aggiunta singola con autocomplete ===== */
+$("q").addEventListener("input", () => {
+  clearTimeout(timer); const v = $("q").value.trim();
+  if (v.length < 2) return $("ac").classList.add("hidden");
+  timer = setTimeout(async () => {
+    try {
+      const r = await (await fetch(`${API}/cards/autocomplete?q=${encodeURIComponent(v)}`)).json();
+      $("ac").innerHTML = (r.data || []).slice(0, 10).map(n => `<button type="button" data-n="${esc(n)}" class="block w-full text-left px-3 py-2 text-sm hover:bg-slate-800">${esc(n)}</button>`).join("");
+      $("ac").classList.toggle("hidden", !r.data?.length);
+    } catch {}
+  }, 250);
+});
+$("ac").addEventListener("click", e => { const n = e.target.dataset.n; if (n) chooseName(n); });
+document.addEventListener("click", e => { if (!e.target.closest("#ac,#q")) $("ac").classList.add("hidden"); });
+async function chooseName(n) {
+  $("q").value = n; $("ac").classList.add("hidden"); $("pr").disabled = true;
+  try {
+    const r = await (await fetch(`${API}/cards/search?order=released&unique=prints&q=${encodeURIComponent('!"' + n + '"')}`)).json();
+    prints = r.data || []; if (!prints.length) throw 0;
+    $("pr").innerHTML = prints.map((c, i) => `<option value="${i}">[${c.set.toUpperCase()}] ${esc(c.set_name)} #${esc(c.collector_number)}</option>`).join("");
+    $("pr").disabled = false; $("add").disabled = false; pick();
+  } catch { toast("Edizioni non trovate", "error"); }
+}
+function pick() {
+  sel = prints[+$("pr").value] || null; if (!sel) return;
+  $("pimg").src = img(sel); $("pinfo").textContent = `${sel.name} · ${sel.set.toUpperCase()} · ${eur(price(sel, $("foil").checked))}`;
+}
+function addSingle() {
+  if (!sel) return; const q = Math.max(1, +$("qty").value || 1);
+  upsert(mk(sel, q, $("cond").value, $("foil").checked)); save(); toast(`Aggiunto ${q}x ${sel.name}`, "success"); $("qty").value = 1;
+}
+
+/* ===== Tabella ===== */
+function render() {
+  const f = $("flt").value.trim().toLowerCase();
+  const fc = $("fc").value, ff = $("ff").value;
+  const rows = col.filter(c => (!f || c.name.toLowerCase().includes(f) || c.set.toLowerCase().includes(f)) && (!fc || c.cond === fc) && (!ff || c.foil === (ff === "1")));
+  $("s1").textContent = col.reduce((s, c) => s + c.qty, 0); $("s2").textContent = col.length;
+  $("s3").textContent = col.filter(c => c.foil).reduce((s, c) => s + c.qty, 0);
+  $("s4").textContent = eur(col.reduce((s, c) => s + (c.price || 0) * c.qty, 0));
+  $("empty").classList.toggle("hidden", rows.length > 0);
+  $("tb").innerHTML = rows.map(c => `<tr data-u="${c.id}|${c.cond}|${c.foil}">
+   <td class="p-2 flex items-center gap-2"><img src="${esc(c.img)}" class="zm w-8 h-11 rounded object-cover bg-slate-800"><div><b>${esc(c.name)}</b><div class="text-xs text-slate-400">${esc(c.setName)} #${esc(c.num)}</div></div></td>
+   <td>${esc(c.set)}</td>
+   <td class="text-center whitespace-nowrap"><button data-a="-" class="px-2 bg-slate-800 rounded">-</button> <b>${c.qty}</b> <button data-a="+" class="px-2 bg-slate-800 rounded">+</button></td>
+   <td><select data-a="cond" class="bg-slate-900 border border-slate-700 rounded px-1">${["MT","NM","EX","GD","LP","PL","PO"].map(x => `<option ${x === c.cond ? "selected" : ""}>${x}</option>`).join("")}</select></td>
+   <td><button data-a="foil" class="text-xs px-2 py-1 rounded-full border ${c.foil ? "border-purple-500 text-purple-300" : "border-slate-700 text-slate-500"}">${c.foil ? "★ Foil" : "Normale"}</button></td>
+   <td class="text-right">${eur(c.price)}</td><td class="text-right text-emerald-400 font-bold">${eur(c.price == null ? null : c.price * c.qty)}</td>
+   <td><button data-a="del" class="px-2 text-slate-400 hover:text-rose-400">🗑</button></td></tr>`).join("");
+}
+const find = tr => { const [id, cond, foil] = tr.dataset.u.split("|"); return col.find(c => c.id === id && c.cond === cond && String(c.foil) === foil); };
+$("tb").addEventListener("click", e => {
+  const b = e.target.closest("[data-a]"); if (!b || b.tagName === "SELECT") return;
+  const c = find(b.closest("tr")); if (!c) return; const a = b.dataset.a;
+  if (a === "+") c.qty++; else if (a === "-") { if (--c.qty <= 0) col = col.filter(x => x !== c); }
+  else if (a === "foil") c.foil = !c.foil; else if (a === "del") col = col.filter(x => x !== c);
+  save();
+});
+$("tb").addEventListener("change", e => { if (e.target.dataset.a === "cond") { const c = find(e.target.closest("tr")); if (c) { c.cond = e.target.value; save(); } } });
+
+/* ===== Import massivo ===== */
+async function bulkImport() {
+  const items = [], V = ["MT","NM","EX","GD","LP","PL","PO"];
+  for (const raw of $("bt").value.split("\n")) {
+    const l = raw.trim(); if (!l || l[0] === "#") continue;
+    if (l.includes("|")) { const p = l.split("|").map(x => x.trim()), k = (p[3] || "NM").toUpperCase();
+      if (p[1]) items.push({ qty: parseInt(p[0]) || 1, name: p[1], set: p[2]?.toLowerCase() || null, cond: V.includes(k) ? k : "NM", foil: ["si","sì","yes","foil","1"].includes((p[4] || "").toLowerCase()) }); }
+    else { const m = l.match(/^(\d+)x?\s+(.+)$/i); items.push(m ? { qty: +m[1], name: m[2].trim(), set: null, cond: "NM", foil: false } : { qty: 1, name: l, set: null, cond: "NM", foil: false }); }
+  }
+  if (!items.length) return toast("Nessuna carta valida", "warning");
+  $("bgo").disabled = true; let n = 0, nf = [];
+  for (let i = 0; i < items.length; i += 75) {
+    const b = items.slice(i, i + 75);
+    try {
+      const r = await fetch(`${API}/cards/collection`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifiers: b.map(x => x.set ? { name: x.name, set: x.set } : { name: x.name }) }) });
+      const d = await r.json(); (d.not_found || []).forEach(x => nf.push(x.name));
+      for (const it of b) {
+        const m = (d.data || []).find(c => c.name.toLowerCase() === it.name.toLowerCase() && (!it.set || c.set === it.set)) || (d.data || []).find(c => c.name.toLowerCase().startsWith(it.name.toLowerCase()));
+        if (m) { upsert(mk(m, it.qty, it.cond, it.foil)); n += it.qty; }
+      }
+    } catch {}
+    await sleep(300);
+  }
+  save(); $("bgo").disabled = false; $("bt").value = ""; hide("bulk");
+  toast(nf.length ? `Importate ${n} carte. Non trovate: ${nf.slice(0, 3).join(", ")}` : `Importate ${n} carte`, nf.length ? "warning" : "success");
+}
+
+/* ===== Prezzi e novità set (aggiornamento automatico ogni 24h + refresh manuale) ===== */
+async function refreshPrices(silent) {
+  if (!col.length) return; const ids = [...new Set(col.map(c => c.id))], pm = {};
+  for (let i = 0; i < ids.length; i += 75) {
+    try { const d = await (await fetch(`${API}/cards/collection`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) }) })).json(); (d.data || []).forEach(c => pm[c.id] = c); } catch {}
+    await sleep(300);
+  }
+  col.forEach(c => { if (pm[c.id]) { const p = price(pm[c.id], c.foil); if (p != null) c.price = p; } });
+  localStorage.setItem("mtg_prices_ts", Date.now()); save(); if (!silent) toast("Prezzi aggiornati", "success");
+}
+async function loadSets(force) {
+  const ts = +localStorage.getItem("mtg_sets_ts") || 0; let sets;
+  try { sets = JSON.parse(localStorage.getItem("mtg_sets")); } catch {}
+  if (force || !sets || Date.now() - ts > 864e5) {
+    try { sets = (await (await fetch(`${API}/sets`)).json()).data;
+      const lim = new Date(Date.now() - 150 * 864e5).toISOString().slice(0, 10);
+      sets = sets.filter(s => !s.digital && s.released_at >= lim && ["core","expansion","masters","commander","draft_innovation","funny","eternal","starter","box"].includes(s.set_type)).sort((a, b) => b.released_at.localeCompare(a.released_at)).map(s => ({ code: s.code, name: s.name, date: s.released_at, n: s.card_count }));
+      localStorage.setItem("mtg_sets", JSON.stringify(sets)); localStorage.setItem("mtg_sets_ts", Date.now());
+    } catch { if (!sets) return toast("Impossibile caricare i set", "error"); }
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  $("sets-info").textContent = "Ultimo aggiornamento: " + new Date(+localStorage.getItem("mtg_sets_ts")).toLocaleString("it-IT") + " · si aggiorna da solo ogni 24 ore";
+  $("sets-list").innerHTML = sets.map(s => `<button data-c="${esc(s.code)}" class="w-full flex justify-between text-left px-3 py-2 rounded-lg bg-slate-950 hover:bg-slate-800 text-sm"><span>${esc(s.name)} <span class="text-slate-500">(${esc(s.code.toUpperCase())})</span></span><span class="${s.date > today ? "text-amber-400" : "text-slate-400"}">${s.date > today ? "🔜 " : ""}${s.date} · ${s.n} carte</span></button>`).join("");
+  if (force) toast("Elenco set aggiornato", "success");
+}
+function openSets() { show("sets"); loadSets(); }
+$("sets-list").addEventListener("click", e => { const b = e.target.closest("[data-c]"); if (b) setCards(`${API}/cards/search?order=set&unique=prints&q=${encodeURIComponent("e:" + b.dataset.c)}`, true); });
+let setCache = {};
+async function setCards(url, reset) {
+  if (reset) $("set-cards").innerHTML = "";
+  try {
+    const d = await (await fetch(url)).json(); if (!d.data) return toast("Nessuna carta ancora disponibile per questo set", "warning");
+    d.data.forEach(c => setCache[c.id] = c);
+    $("set-cards").querySelector("#more")?.remove();
+    $("set-cards").insertAdjacentHTML("beforeend", d.data.map(c => `<div class="flex items-center gap-2 text-sm bg-slate-950 rounded-lg p-1.5"><img src="${esc(img(c))}" class="zm w-7 h-10 rounded object-cover"><span class="flex-1 truncate">${esc(c.name)} <span class="text-slate-500">#${esc(c.collector_number)}</span></span><span class="text-emerald-400">${eur(price(c, false))}</span><button data-add="${c.id}" class="b p">+</button></div>`).join("") + (d.has_more ? `<button id="more" data-next="${esc(d.next_page)}" class="b w-full">Carica altre</button>` : ""));
+  } catch { toast("Errore nel caricamento carte", "error"); }
+}
+$("set-cards").addEventListener("click", e => {
+  const a = e.target.closest("[data-add]"), n = e.target.closest("[data-next]");
+  if (a) { const c = setCache[a.dataset.add]; upsert(mk(c, 1, "NM", false)); save(); toast("Aggiunto " + c.name, "success"); }
+  if (n) setCards(n.dataset.next);
+});
+
+/* ===== Excel ===== */
+function exportXlsx() {
+  if (!col.length) return toast("Collezione vuota", "warning");
+  const rows = col.map(c => ({ "Quantità": c.qty, "Nome": c.name, "Set": c.set, "Espansione": c.setName, "Numero": c.num, "Rarità": (c.rarity || "").toUpperCase(), "Qualità": c.cond, "Foil": c.foil ? "Sì" : "No", "Prezzo (EUR)": c.price ?? 0, "Totale (EUR)": +((c.price || 0) * c.qty).toFixed(2) }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Collezione");
+  XLSX.writeFile(wb, `MTG_OCTO_VAULT_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+function exportCsv() {
+  if (!col.length) return toast("Collezione vuota", "warning");
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`, n = v => v == null ? "" : Number(v).toFixed(2).replace(".", ",");
+  const L = [["Quantita","Nome","Set","Espansione","Numero","Rarita","Qualita","Foil","Prezzo_EUR","Totale_EUR"].join(";")];
+  col.forEach(c => L.push([c.qty, q(c.name), c.set, q(c.setName), c.num, c.rarity, c.cond, c.foil ? "Si" : "No", n(c.price), n(c.price == null ? null : c.price * c.qty)].join(";")));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\uFEFF" + L.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `MTG_OCTO_VAULT_${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* ===== Ordine ===== */
+function ordText() {
+  const tot = col.reduce((s, c) => s + (c.price || 0) * c.qty, 0);
+  return ["=== ORDINE MTG OCTO-VAULT ===", "Cliente: " + $("o-name").value.trim(), "Email cliente: " + $("o-mail").value.trim(), `Carte: ${col.reduce((s, c) => s + c.qty, 0)} (${col.length} uniche) · Valore stimato: ${eur(tot)}`, "Note: " + ($("o-msg").value.trim() || "—"), "", ...col.map((c, i) => `${i + 1}. ${c.qty}x ${c.name} [${c.set} #${c.num}] | ${c.cond} | ${c.foil ? "FOIL" : "Normale"} | ${eur(c.price)} cad.`)].join("\n");
+}
+function openOrder() {
+  if (!col.length) return toast("Aggiungi almeno una carta", "warning");
+  $("o-to").value = TO.replace(/^(.{2})(.*)(@.*)$/, (m, a, b, c) => a + "•".repeat(b.length) + c); if (!$("o-mail").value && window.cloud?.email) $("o-mail").value = cloud.email;
+  show("order"); ordCheck();
+}
+function ordCheck() {
+  $("o-go").disabled = !($("o-name").value.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("o-mail").value.trim()));
+}
+function fb(m, ok) { const f = $("o-fb"); f.className = "text-xs rounded-xl p-2 border " + (ok ? "bg-emerald-950 border-emerald-600" : "bg-rose-950 border-rose-600"); f.innerHTML = m; }
+async function sendOrder() {
+  if ($("o-hp").value) return; const name = $("o-name").value.trim(), mail = $("o-mail").value.trim(), body = ordText();
+  if (EMAILJS.service && EMAILJS.template && EMAILJS.key) {
+    $("o-go").disabled = true;
+    try {
+      const r = await fetch("https://api.emailjs.com/api/v1.0/email/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ service_id: EMAILJS.service, template_id: EMAILJS.template, user_id: EMAILJS.key, template_params: { customer_name: name, customer_email: mail, message: $("o-msg").value.trim(), order_details: body, subject: `Ordine MTG da ${name}` } }) });
+      if (!r.ok) throw 0; fb("✅ Ordine inviato! Ti risponderemo all'indirizzo " + esc(mail), true); toast("Ordine inviato", "success");
+    } catch { fb("❌ Invio non riuscito. Riprova o usa il link Gmail qui sotto.", false); $("o-go").disabled = false; }
+  } else {
+    const u = "https://mail.google.com/mail/?view=cm&fs=1&to=" + encodeURIComponent(TO) + "&su=" + encodeURIComponent("Ordine MTG da " + name) + "&body=" + encodeURIComponent(body);
+    fb(`Invio automatico non ancora configurato. <a class="underline" target="_blank" rel="noopener" href="${u}">Apri Gmail con l'ordine già compilato</a>`, true);
+  }
+}
+
+/* ===== Account (usa il modulo cloud sotto, se configurato) ===== */
+async function authDo(kind) {
+  if (!window.cloud) return toast("Account cloud non ancora configurati", "warning");
+  try { await cloud[kind]($("a-mail").value.trim(), $("a-pw").value); } catch (e) { toast(AUTH_ERR[e.code] || "Errore: " + (e.code || e.message), "error"); }
+}
+const AUTH_ERR = { "auth/invalid-credential": "Email o password errate", "auth/email-already-in-use": "Email già registrata: usa Accedi", "auth/weak-password": "Password troppo corta (min. 6 caratteri)", "auth/invalid-email": "Email non valida", "auth/missing-password": "Inserisci la password" };
+async function resetPw() {
+  if (!window.cloud) return toast("Account cloud non ancora configurati", "warning");
+  const m = $("a-mail").value.trim(); if (!m) return toast("Scrivi prima la tua email", "warning");
+  try { await cloud.reset(m); toast("Ti abbiamo inviato un'email per reimpostare la password", "success"); } catch { toast("Impossibile inviare l'email", "error"); }
+}
+window.onCloudUser = async (u) => {
+  uid = u?.uid || null; cloud.email = u?.email || "";
+  $("auth-out").classList.toggle("hidden", !!u); $("auth-in").classList.toggle("hidden", !u);
+  $("acc-btn").textContent = u ? "👤 " + u.email.split("@")[0] : "👤 Accedi";
+  if (!u) { $("sync").textContent = "Collezione salvata solo su questo dispositivo. Accedi per salvarla nel cloud."; return; }
+  hide("auth");
+  try { const remote = await cloud.load(); if (remote && remote.length) col = remote; await cloud.save(col); localStorage.setItem(KEY, JSON.stringify(col)); $("sync").textContent = "☁️ Collezione sincronizzata nel cloud"; render(); }
+  catch { $("sync").textContent = "⚠️ Cloud non raggiungibile"; }
+};
+
+/* ===== Zoom immagini al passaggio del mouse ===== */
+const zoom = document.createElement("img");
+zoom.style.cssText = "position:fixed;z-index:70;pointer-events:none;width:260px;border-radius:14px;box-shadow:0 10px 40px #000c;display:none";
+document.body.appendChild(zoom);
+document.addEventListener("mouseover", e => { const t = e.target; if (t.classList?.contains("zm") && t.src) { zoom.src = t.src.replace("/small/", "/normal/"); zoom.style.display = "block"; } });
+document.addEventListener("mouseout", e => { if (e.target.classList?.contains("zm")) zoom.style.display = "none"; });
+document.addEventListener("mousemove", e => {
+  if (zoom.style.display === "none") return; const w = 260, h = 363;
+  let x = e.clientX + 20; if (x + w > innerWidth) x = e.clientX - w - 20;
+  zoom.style.left = Math.max(8, x) + "px"; zoom.style.top = Math.max(8, Math.min(e.clientY - h / 2, innerHeight - h - 8)) + "px";
+});
+
+/* ===== Avvio ===== */
+load(); render();
+$("sync").textContent = "Collezione salvata solo su questo dispositivo. Accedi per salvarla nel cloud.";
+if (Date.now() - (+localStorage.getItem("mtg_prices_ts") || 0) > 864e5) setTimeout(() => refreshPrices(true), 1500);
+if (Date.now() - (+localStorage.getItem("mtg_sets_ts") || 0) > 864e5) loadSets();
+</script>
+
+<script type="module">
+if (FIREBASE.apiKey) {
+  const A = "https://www.gstatic.com/firebasejs/10.12.2/";
+  const [{ initializeApp }, au, fs] = await Promise.all([import(A + "firebase-app.js"), import(A + "firebase-auth.js"), import(A + "firebase-firestore.js")]);
+  const app = initializeApp(FIREBASE), auth = au.getAuth(app), db = fs.getFirestore(app);
+  const ref = () => fs.doc(db, "users", auth.currentUser.uid);
+  window.cloud = {
+    email: "",
+    login: (e, p) => au.signInWithEmailAndPassword(auth, e, p),
+    register: (e, p) => au.createUserWithEmailAndPassword(auth, e, p),
+    logout: () => au.signOut(auth),
+    reset: e => au.sendPasswordResetEmail(auth, e),
+    save: items => fs.setDoc(ref(), { items: JSON.stringify(items), updated: Date.now() }),
+    load: async () => { const s = await fs.getDoc(ref()); return s.exists() ? JSON.parse(s.data().items) : null; }
+  };
+  au.onAuthStateChanged(auth, u => window.onCloudUser(u));
+}
+</script>
+</body>
+</html>
